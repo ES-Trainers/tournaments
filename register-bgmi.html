@@ -100,7 +100,7 @@
 
         <div class="notice notice--info" id="info-notice">
           <h3>How registration works</h3>
-          <p>Fill in your squad details, check your team name, verify your Google account, then click Verify Team and pay the entry fee. As soon as your payment is verified by our server, your team is registered and confirmed automatically, and a confirmation email is sent to the leader's email address.</p>
+          <p>Fill in your squad details, check your team name, verify your Google account, then click Verify Team and pay the entry fee. As soon as your payment is verified by our server, your team is registered and confirmed automatically. Razorpay sends your payment receipt.</p>
         </div>
 
         <div class="notice" id="status-banner" role="status" hidden>
@@ -218,16 +218,26 @@
 
 </main>
 
-<!-- Payment verification panel: opens when a refreshed page is checking an earlier payment, and for review / ended sessions. It is only ever told what the SERVER answered.
-     It is NOT a success screen; success only appears after the backend confirms and saves the registration. -->
+<!-- Payment verification screen (full screen): opens when Razorpay's window closes, or as soon as the server reports it received the payment, or when a refreshed page
+     checks an earlier payment. Each stage lights up only when the SERVER's answer has reached it. It is NOT the success screen; success only appears after the backend
+     confirms that the registration document exists and belongs to this payment. -->
 <div class="vfy" id="verify-overlay" role="alertdialog" aria-modal="true" aria-labelledby="vfy-title" aria-describedby="vfy-msg" hidden>
   <div class="vfy__card" data-mode="pending">
     <div class="vfy__spin" aria-hidden="true"><span></span><span></span></div>
-    <h2 class="vfy__title" id="vfy-title" tabindex="-1">Verifying your payment</h2>
-    <p class="vfy__msg" id="vfy-msg">Your payment is being verified securely. Please do not refresh or close this page.</p>
+    <h2 class="vfy__title" id="vfy-title" tabindex="-1">Verifying your payment…</h2>
+    <p class="vfy__msg" id="vfy-msg">Please wait while we confirm your team registration.</p>
+    <ol class="vfy__stages" id="vfy-stages" aria-label="Verification progress">
+      <li data-stage="check" class="is-active">Checking payment status</li>
+      <li data-stage="verified">Payment verified</li>
+      <li data-stage="register">Registering your team</li>
+      <li data-stage="confirm">Confirming Firebase registration</li>
+      <li data-stage="done">Registration successful</li>
+    </ol>
     <p class="vfy__id" id="vfy-id" hidden>Payment ID<code id="vfy-pay"></code></p>
     <div class="vfy__actions" id="vfy-actions" hidden>
-      <button type="button" class="btn btn--bgmi" id="vfy-retry">Retry confirming payment</button>
+      <button type="button" class="btn btn--bgmi" id="vfy-retry">Check again now</button>
+      <button type="button" class="btn btn--ghost" id="vfy-reopen" hidden>Open the payment window again</button>
+      <button type="button" class="vfy__link" id="vfy-restart" hidden>Dismiss and start a new registration</button>
       <button type="button" class="vfy__link" id="vfy-close">Close this message</button>
     </div>
   </div>
@@ -247,25 +257,28 @@
       <span class="cele__ring cele__ring--1"></span><span class="cele__ring cele__ring--2"></span><span class="cele__ring cele__ring--3"></span>
       <img src="assets/logo/logo.png" alt="" width="200" height="200" class="cele__img">
     </div>
+    <svg class="cele__check" viewBox="0 0 52 52" aria-hidden="true"><circle class="cele__check-circle" cx="26" cy="26" r="24" fill="none"/><path class="cele__check-mark" fill="none" d="M14 27 l8 8 l16 -17"/></svg>
     <p class="cele__brand">ES TRAINERS</p>
-    <p class="cele__congrats">Congratulations!</p>
+    <p class="cele__congrats">Registration Successful!</p>
     <h2 class="cele__team" id="cele-team"></h2>
-    <p class="cele__msg" id="cele-msg">Payment verified. Your registration is complete.</p>
+    <p class="cele__msg" id="cele-msg">Payment verified. Your team is registered.</p>
     <button type="button" class="cele__skip" id="cele-skip">Skip animation</button>
   </div>
 
   <div class="cele__stage cele__stage--final" id="cele-final" hidden>
     <img src="assets/logo/logo.png" alt="ES Trainers logo" width="96" height="96" class="cele__img cele__img--sm">
+    <svg class="cele__check cele__check--final" viewBox="0 0 52 52" aria-hidden="true"><circle class="cele__check-circle" cx="26" cy="26" r="24" fill="none"/><path class="cele__check-mark" fill="none" d="M14 27 l8 8 l16 -17"/></svg>
     <p class="cele__brand">ES TRAINERS</p>
-    <h2 class="cele__title" id="cele-title" tabindex="-1">Registration Confirmed</h2>
-    <p class="cele__sub" id="cele-sub">Payment verified and your team is registered.</p>
+    <h2 class="cele__title" id="cele-title" tabindex="-1">Registration Successful!</h2>
+    <p class="cele__sub" id="cele-sub">Your payment is verified and your team is registered.</p>
     <dl class="cele__facts">
+      <div><dt>Tournament</dt><dd id="cele-f-tournament"></dd></div>
       <div><dt>Team</dt><dd id="cele-f-team"></dd></div>
       <div><dt>Registration ID</dt><dd id="cele-f-reg" class="mono"></dd></div>
+      <div id="cele-f-amount-row"><dt>Amount paid</dt><dd id="cele-f-amount"></dd></div>
       <div id="cele-f-pay-row"><dt>Payment ID</dt><dd id="cele-f-pay" class="mono"></dd></div>
     </dl>
-    <p class="cele__email" id="cele-email"></p>
-    <button type="button" class="btn btn--bgmi cele__continue" id="cele-continue">Continue</button>
+    <button type="button" class="btn btn--bgmi cele__continue" id="cele-continue">Back to BGMI tournaments</button>
   </div>
 </div>
 

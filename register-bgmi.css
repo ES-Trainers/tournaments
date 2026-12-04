@@ -589,7 +589,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .vfy { position: fixed; inset: 0; z-index: 1100; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
   padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
   background: radial-gradient(900px 520px at 50% 0%, rgba(22, 82, 240, 0.32), transparent 60%), linear-gradient(160deg, #0d1d52, #0B0F17 65%, #060912); color: #f2f6ff; }
-.vfy[hidden], .vfy__id[hidden], .vfy__actions[hidden], .vfy__actions [hidden] { display: none !important; }
+.vfy[hidden], .vfy__id[hidden], .vfy__actions[hidden], .vfy__actions [hidden], .vfy__stages[hidden] { display: none !important; }
 .vfy__card { width: min(100%, 520px); min-width: 0; text-align: center; display: grid; justify-items: center; gap: 0.9rem; padding: clamp(1.6rem, 5vw, 2.6rem) clamp(1.2rem, 4vw, 2.2rem);
   border: 1px solid rgba(90, 141, 255, 0.42); background: rgba(11, 15, 23, 0.9); box-shadow: 0 24px 60px rgba(2, 5, 14, 0.6), 0 0 40px -12px rgba(22, 82, 240, 0.6);
   clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px)); }
@@ -637,6 +637,28 @@ body:has(dialog[open]) { overflow: hidden; }
 .pbpanel__status.is-bad::before, .pbpanel__status.is-idle::before { animation: none; }
 @keyframes pbpulse { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
 @media (prefers-reduced-motion: reduce) { .pbpanel__status::before { animation: none; } }
+
+/* ---- Verification stages (each is lit only when the server's answer reached it) ---- */
+.vfy__stages { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 10px; width: 100%; max-width: 330px; text-align: left; }
+.vfy__stages[hidden] { display: none !important; }
+.vfy__stages li { position: relative; display: flex; align-items: center; gap: 12px; font: 600 14px/1.3 var(--font-body); color: rgba(200, 214, 245, 0.45); transition: color .3s ease; }
+.vfy__stages li::before { content: ""; flex: none; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(169, 196, 255, 0.3); transition: background .3s ease, border-color .3s ease; }
+.vfy__stages li.is-active { color: #fff; }
+.vfy__stages li.is-active::before { border-color: #5a8dff; border-top-color: transparent; animation: vfy-spin .9s linear infinite; }
+.vfy__stages li.is-done { color: #9be8b8; }
+.vfy__stages li.is-done::before { background: #2fbf71; border-color: #2fbf71; }
+.vfy__stages li.is-done::after { content: ""; position: absolute; left: 7px; top: 50%; width: 5px; height: 9px; margin-top: -6px; border: solid #04210f; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .vfy__stages li.is-active::before { animation: none; border-top-color: #5a8dff; } }
+
+/* ---- Registration Successful: animated green checkmark ---- */
+.cele__check { width: 84px; height: 84px; margin: 6px 0 0; display: block; }
+.cele__check--final { width: 76px; height: 76px; margin-bottom: 4px; }
+.cele__check-circle { stroke: #1fb868; stroke-width: 3; stroke-dasharray: 151; stroke-dashoffset: 151; animation: cele-check-draw .7s cubic-bezier(.65,0,.45,1) .1s forwards; transform-origin: 50% 50%; }
+.cele__check-mark { stroke: #1fb868; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 36; stroke-dashoffset: 36; animation: cele-check-draw .45s cubic-bezier(.65,0,.45,1) .75s forwards; }
+.cele__check { filter: drop-shadow(0 6px 14px rgba(31, 184, 104, .35)); animation: cele-check-pop .5s ease-out 1.15s both; }
+@keyframes cele-check-draw { to { stroke-dashoffset: 0; } }
+@keyframes cele-check-pop { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .cele__check, .cele__check-circle, .cele__check-mark { animation: none !important; stroke-dashoffset: 0; } }
 
 /* The swipe sets display in its own rule, so the hidden attribute alone did not hide it. It must stay hidden until the entry fee is validated. */
 .swipe[hidden] { display: none; }
