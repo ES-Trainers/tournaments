@@ -35,13 +35,40 @@
       "name": "About ES Trainers | BGMI Esports Tournament Platform",
       "description": "ES Trainers is a BGMI esports tournament platform and gaming community.",
       "inLanguage": "en-IN",
-      "isPartOf": { "@type": "WebSite", "name": "ES Trainers", "url": "https://estrainers.in/" },
-      "about": { "@type": "Organization", "name": "ES Trainers", "url": "https://estrainers.in/", "logo": "https://estrainers.in/assets/logo/logo.png" },
-      "breadcrumb": { "@id": "https://estrainers.in/about.html#breadcrumb" }
+      "isPartOf": {
+        "@id": "https://estrainers.in/#website",
+        "@type": "WebSite",
+        "name": "ES Trainers",
+        "url": "https://estrainers.in/"
+      },
+      "about": {
+        "@id": "https://estrainers.in/#organization",
+        "@type": "Organization",
+        "name": "ES Trainers",
+        "url": "https://estrainers.in/"
+      },
+      "breadcrumb": {
+        "@id": "https://estrainers.in/about.html#breadcrumb"
+      }
     },
-    { "@type": "BreadcrumbList", "@id": "https://estrainers.in/about.html#breadcrumb", "itemListElement": [
-        { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://estrainers.in/" },
-        { "@type": "ListItem", "position": 2, "name": "About", "item": "https://estrainers.in/about.html" } ] }
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://estrainers.in/about.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://estrainers.in/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "About",
+          "item": "https://estrainers.in/about.html"
+        }
+      ]
+    }
   ]
 }
 </script>
@@ -53,13 +80,12 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
 <link rel="stylesheet" href="about.css">
-<link rel="preload" href="intro.js" as="script">
 </head>
 <body>
-<script src="intro.js"></script>
 
 <a class="skip-link" href="#main">Skip to content</a>
 
@@ -68,13 +94,13 @@
      ========================================================== -->
 <header class="nav" id="site-nav">
   <div class="container nav__inner">
-    <a href="index.html" class="brand" aria-label="ES Trainers home">
-      <img src="assets/logo/logo.png" alt="" class="brand__mark" width="34" height="34">
+    <a href="/" class="brand" aria-label="ES Trainers home">
+      <img src="assets/logo/logo-96.webp" alt="" class="brand__mark" width="34" height="34" decoding="async">
       <span class="brand__name">ES Trainers</span>
     </a>
 
     <nav class="nav__links" aria-label="Primary">
-      <a href="index.html">Home</a>
+      <a href="/">Home</a>
       <a href="bgmi.html">BGMI</a>
       <a href="about.html" aria-current="page">About</a>
       <a href="contact.html">Contact</a>
@@ -95,7 +121,7 @@
 <div class="mobile-menu" id="mobile-menu">
   <div class="mobile-menu__panel">
     <nav class="mobile-menu__links" aria-label="Mobile primary">
-      <a href="index.html">Home</a>
+      <a href="/">Home</a>
       <a href="bgmi.html">BGMI</a>
       <a href="about.html" aria-current="page">About</a>
       <a href="contact.html">Contact</a>
@@ -169,7 +195,7 @@
           community around them.
         </p>
         <div class="hero__actions btn-row">
-          <a href="index.html#tournaments" class="btn btn--primary">View tournaments</a>
+          <a href="/#tournaments" class="btn btn--primary">View tournaments</a>
           <a href="https://chat.whatsapp.com/LsbpYeU4OJ5CWVYsqDN5Es" class="btn btn--on-dark" target="_blank" rel="noopener noreferrer">Join community</a>
         </div>
       </div>
@@ -204,7 +230,7 @@
 
         <!-- Real ES Trainers logo, centered with a soft glow -->
         <div class="hero__logo-wrap">
-          <img src="assets/logo/logo.png" alt="ES Trainers" class="hero__logo">
+          <img src="assets/logo/logo-512.webp" alt="ES Trainers" class="hero__logo" width="512" height="512" decoding="async">
         </div>
 
         <span class="hero__chip hero__chip--1" aria-hidden="true"></span>
@@ -222,7 +248,7 @@
       <div class="awho__text" data-reveal>
         <p>ES Trainers is an esports tournament and community platform focused on BGMI.</p>
         <p>We organize competitive BGMI tournaments for squads and publish the details of each tournament in one place, so teams can see what is coming up and register.</p>
-        <p>The current tournament is on the <a href="bgmi.html">BGMI tournament page</a> and on the <a href="index.html#tournaments">homepage</a>.</p>
+        <p>The current tournament is on the <a href="bgmi.html">BGMI tournament page</a> and on the <a href="/#tournaments">homepage</a>.</p>
       </div>
     </div>
   </section>
@@ -390,8 +416,8 @@
   <div class="container">
     <div class="footer__top">
       <div>
-        <a href="index.html" class="brand" aria-label="ES Trainers home">
-          <img src="assets/logo/logo.png" alt="" class="brand__mark" width="34" height="34">
+        <a href="/" class="brand" aria-label="ES Trainers home">
+          <img src="assets/logo/logo-96.webp" alt="" class="brand__mark" width="34" height="34" decoding="async">
           <span class="brand__name">ES Trainers</span>
         </a>
         <p class="footer__desc">ES Trainers — BGMI esports tournaments and squad registration.</p>
@@ -400,7 +426,7 @@
       <div class="footer__col">
         <h4 aria-level="3">Navigate</h4>
         <ul>
-          <li><a href="index.html">Home</a></li>
+          <li><a href="/">Home</a></li>
           <li><a href="bgmi.html">BGMI</a></li>
           <li><a href="about.html">About</a></li>
           <li><a href="contact.html">Contact</a></li>

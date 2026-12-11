@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ES Trainers | Official BGMI Esports Tournament Platform</title>
+<title>ES Trainers | BGMI Esports Tournaments in India</title>
 <meta name="description" content="ES Trainers is an Indian esports tournament platform for BGMI players. Explore upcoming tournaments, register your squad, check results and join the ES Trainers community.">
 <link rel="canonical" href="https://estrainers.in/">
 
@@ -11,7 +11,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ES Trainers">
 <meta property="og:locale" content="en_IN">
-<meta property="og:title" content="ES Trainers | BGMI Esports Tournaments">
+<meta property="og:title" content="ES Trainers | BGMI Esports Tournaments in India">
 <meta property="og:description" content="BGMI esports tournaments by ES Trainers. Check the current tournament, entry fee and registration deadline, then register your squad.">
 <meta property="og:url" content="https://estrainers.in/">
 <meta property="og:image" content="https://estrainers.in/assets/logo/logo.png">
@@ -19,7 +19,7 @@
 
 <!-- Twitter/X -->
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="ES Trainers | BGMI Esports Tournaments &amp; Team Registration">
+<meta name="twitter:title" content="ES Trainers | BGMI Esports Tournaments in India">
 <meta name="twitter:description" content="BGMI esports tournaments by ES Trainers. Check the current tournament, entry fee and registration deadline, then register your squad.">
 <meta name="twitter:image" content="https://estrainers.in/assets/logo/logo.png">
 <meta name="twitter:image:alt" content="ES Trainers logo">
@@ -38,18 +38,37 @@
       "description": "An Indian esports tournament and gaming community platform focused on BGMI.",
       "sameAs": [
         "https://www.instagram.com/es_trainers/"
-      ]
+      ],
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://estrainers.in/assets/logo/logo.png",
+        "width": 512,
+        "height": 512
+      },
+      "email": "esportstraning@gmail.com"
     },
     {
       "@type": "WebSite",
       "@id": "https://estrainers.in/#website",
       "url": "https://estrainers.in/",
       "name": "ES Trainers",
-      "alternateName": "ES Trainers Esports",
       "inLanguage": "en-IN",
       "publisher": {
         "@id": "https://estrainers.in/#organization"
       }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://estrainers.in/#webpage",
+      "url": "https://estrainers.in/",
+      "name": "ES Trainers | BGMI Esports Tournaments in India",
+      "isPartOf": {
+        "@id": "https://estrainers.in/#website"
+      },
+      "about": {
+        "@id": "https://estrainers.in/#organization"
+      },
+      "inLanguage": "en-IN"
     }
   ]
 }
@@ -63,15 +82,14 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
 
 <link rel="stylesheet" href="index.css">
 <link rel="stylesheet" href="tournament-card.css">
 <link rel="stylesheet" href="lifecycle.css">
-<link rel="preload" href="intro.js" as="script">
 </head>
 <body>
-<script src="intro.js"></script>
 
 <a class="skip-link" href="#main">Skip to content</a>
 
@@ -80,13 +98,13 @@
      ========================================================== -->
 <header class="nav" id="site-nav">
   <div class="container nav__inner">
-    <a href="index.html" class="brand" aria-label="ES Trainers home">
-      <img src="assets/logo/logo.png" alt="" class="brand__mark" width="34" height="34">
+    <a href="/" class="brand" aria-label="ES Trainers home">
+      <img src="assets/logo/logo-96.webp" alt="" class="brand__mark" width="34" height="34" decoding="async">
       <span class="brand__name">ES Trainers</span>
     </a>
 
     <nav class="nav__links" aria-label="Primary">
-      <a href="index.html" aria-current="page">Home</a>
+      <a href="/" aria-current="page">Home</a>
       <a href="bgmi.html">BGMI</a>
       <a href="about.html">About</a>
       <a href="contact.html">Contact</a>
@@ -107,7 +125,7 @@
 <div class="mobile-menu" id="mobile-menu">
   <div class="mobile-menu__panel">
     <nav class="mobile-menu__links" aria-label="Mobile primary">
-      <a href="index.html" aria-current="page">Home</a>
+      <a href="/" aria-current="page">Home</a>
       <a href="bgmi.html">BGMI</a>
       <a href="about.html">About</a>
       <a href="contact.html">Contact</a>
@@ -217,7 +235,7 @@
 
         <!-- Real ES Trainers logo, centered with a soft glow -->
         <div class="hero__logo-wrap">
-          <img src="assets/logo/logo.png" alt="ES Trainers" class="hero__logo">
+          <img src="assets/logo/logo-512.webp" alt="ES Trainers" class="hero__logo" width="512" height="512" decoding="async">
         </div>
 
         <span class="hero__chip hero__chip--1" aria-hidden="true"></span>
@@ -232,8 +250,8 @@
   <section class="section tournaments" id="tournaments">
     <div class="container">
       <div class="section-head" data-reveal>
-        <h2>BGMI tournament</h2>
-        <p>Live from the ES Trainers tournament database: date, start time, entry fee and the registration deadline. Nothing here is placeholder data.</p>
+        <h2>Current BGMI tournaments</h2>
+        <p>Find the latest BGMI esports tournament details from ES Trainers, including the schedule, entry fee and registration deadline when published. See the <a href="bgmi.html">BGMI tournament registration page</a> for registration guidance.</p>
       </div>
 
       <div class="tournaments__grid" id="tournaments-grid" aria-live="polite">
@@ -248,7 +266,7 @@
             <path d="M6 18h36" stroke="currentColor" stroke-width="2"/>
             <path d="M16 6v8M32 6v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          <p>Loading tournament information…</p>
+          <p data-load-status>Loading tournament information…</p><p>For registration guidance, visit the <a href="bgmi.html">BGMI tournament page</a>.</p>
         </div>
       </div>
     </div>
@@ -374,12 +392,12 @@
         <div class="step" data-reveal>
           <span class="step__num" aria-hidden="true">01</span>
           <h3>Find the tournament</h3>
-          <p>See the current BGMI tournament on the homepage or the BGMI page.</p>
+          <p>Check the <a href="bgmi.html">BGMI tournament schedule</a> for the current event and available slots.</p>
         </div>
         <div class="step" data-reveal>
           <span class="step__num" aria-hidden="true">02</span>
           <h3>Check the tournament</h3>
-          <p>Review the match, entry fee, prize pool and rules.</p>
+          <p>Review the match, entry fee, prize pool and <a href="rules.html">BGMI tournament rules</a>.</p>
         </div>
         <div class="step" data-reveal>
           <span class="step__num" aria-hidden="true">03</span>
@@ -562,8 +580,8 @@
   <div class="container">
     <div class="footer__top">
       <div>
-        <a href="index.html" class="brand" aria-label="ES Trainers home">
-          <img src="assets/logo/logo.png" alt="" class="brand__mark" width="34" height="34">
+        <a href="/" class="brand" aria-label="ES Trainers home">
+          <img src="assets/logo/logo-96.webp" alt="" class="brand__mark" width="34" height="34" decoding="async">
           <span class="brand__name">ES Trainers</span>
         </a>
         <p class="footer__desc">ES Trainers — BGMI esports tournaments and squad registration.</p>
@@ -572,7 +590,7 @@
       <div class="footer__col">
         <h4 aria-level="3">Navigate</h4>
         <ul>
-          <li><a href="index.html">Home</a></li>
+          <li><a href="/">Home</a></li>
           <li><a href="bgmi.html">BGMI</a></li>
           <li><a href="about.html">About</a></li>
           <li><a href="contact.html">Contact</a></li>
@@ -607,6 +625,7 @@
   </div>
 </footer>
 
+<script type="module" src="page-ui.js"></script>
 <script type="module" src="index.js"></script>
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-9FHBM1T0L1"></script>

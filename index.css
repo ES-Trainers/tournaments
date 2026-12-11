@@ -1093,8 +1093,8 @@ p { margin: 0; }
    ========================================================== */
 
 [data-reveal] {
-  opacity: 0;
-  transform: translateY(18px);
+  opacity: 1;
+  transform: none;
   transition: opacity 640ms cubic-bezier(0.16, 1, 0.3, 1),
               transform 640ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -1261,3 +1261,12 @@ p { margin: 0; }
 
 /* Footer: brand + Navigate + Policies + Community */
 @media (min-width: 760px) { .footer__top { grid-template-columns: 1.4fr repeat(3, 1fr); } }
+
+/* Fast first paint: show primary text and images without an entrance delay. */
+.hero__eyebrow, .hero h1, .hero__tagline, .hero__desc, .hero__actions, .hero__visual, .hero__logo { animation: none; opacity: 1; transform: none; }
+.hero__logo { height: auto; }
+/* Keep calls to action readable even if JavaScript is unavailable. */
+.final-cta__line span, .final-cta__desc, .final-cta__actions .btn, .step__num { opacity: 1; transform: none; }
+@media (max-width: 760px) {
+  .hero__orb, .hero__streak, .hero__particle, .hero__chip, .final-cta__ring, .final-cta__sweep, .final-cta__mote { animation: none; }
+}
