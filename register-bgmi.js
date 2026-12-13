@@ -60,7 +60,7 @@ const BGMI_FIREBASE = {
 };
 
 // Deploy 7
-const PAYMENT_BACKEND_URL = "https://script.google.com/macros/s/AKfycbxjfJHM8U2uIFXSPPto92UcIVV3yZIZvldZhP5O2kwgtxjr7WZ8XJEUqTSciLt4piDE/exec";
+const PAYMENT_BACKEND_URL = "https://script.google.com/macros/s/AKfycby3ks5_L925IAYjo7cKYIm6ZIvBvEagFmX8CO-6W5ExDONIm1QsE21eOi9jjWk33wZZ/exec";
 
 
 /* ---- 2. Small helpers ---- */
