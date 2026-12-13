@@ -183,19 +183,10 @@
                 <span class="swipe__amt" id="pay-amt" hidden></span>
               </div>
               <p class="vmsg" id="pay-msg" role="status" aria-live="polite"></p>
-              <button type="button" class="btn btn--ghost" id="pay-retry" hidden>Try again</button>
-              <!-- Shown after the server has created the payment session. Razorpay's hosted Payment Button opens its own payment window on top of
-                   the page; this panel shows the fee, the email and phone the payer must enter, and what is happening. The fee and the button
-                   come from Firestore (EntryFees) and are re-checked by the server, never trusted from the browser. -->
+              <!-- Shown after the server has stored the registration and created the Razorpay order. Razorpay Checkout opens as a window on top of the page;
+                   this panel shows the fee and what is happening. The amount comes from the server, never from the browser. -->
               <div class="pbpanel" id="pb-panel" hidden>
                 <p class="pbpanel__fee">Entry fee: <strong id="pb-fee"></strong> <span>(fixed for this tournament; it cannot be changed)</span></p>
-                <div class="pbpanel__ids" id="pb-ids" hidden>
-                  <p class="pbpanel__idtitle">In the Razorpay window, enter exactly these details so we can match your payment to your team:</p>
-                  <ul class="pbpanel__steps">
-                    <li>Email: <code id="pb-email"></code></li>
-                    <li>Phone: <code id="pb-phone"></code></li>
-                  </ul>
-                </div>
                 <p class="pbpanel__status" id="pb-status" role="status" aria-live="polite"></p>
                 <div class="pbpanel__actions">
                   <button type="button" class="btn btn--bgmi" id="pb-check" hidden>I have paid — check status</button>
@@ -206,10 +197,6 @@
             </div>
           </div>
         </form>
-        <!-- Razorpay hosted Payment Button host. Outside the registration form on purpose (nested forms are invalid). Visually hidden until
-             Firestore validation passes; shown only if the hidden button cannot be triggered. register-bgmi.js fills it with Razorpay's
-             documented embed: <form><script src="https://checkout.razorpay.com/v1/payment-button.js" data-payment_button_id="pl_..."></script></form> -->
-        <div class="rzp-host" id="rzp-host" aria-hidden="true"></div>
       </div>
 
     </div>
@@ -218,7 +205,7 @@
 
 </main>
 
-<!-- Payment verification screen (full screen): opens when Razorpay's window closes, or as soon as the server reports it received the payment, or when a refreshed page
+<!-- Payment verification screen (full screen): opens when Razorpay Checkout reports success or is closed, or as soon as the server reports it received the payment, or when a refreshed page
      checks an earlier payment. Each stage lights up only when the SERVER's answer has reached it. It is NOT the success screen; success only appears after the backend
      confirms that the registration document exists and belongs to this payment. -->
 <div class="vfy" id="verify-overlay" role="alertdialog" aria-modal="true" aria-labelledby="vfy-title" aria-describedby="vfy-msg" hidden>
@@ -228,7 +215,7 @@
     <p class="vfy__msg" id="vfy-msg">Please wait while we confirm your team registration.</p>
     <ol class="vfy__stages" id="vfy-stages" aria-label="Verification progress">
       <li data-stage="check" class="is-active">Checking payment status</li>
-      <li data-stage="verified">Payment verified</li>
+      <li data-stage="verify">Verifying Razorpay payment</li>
       <li data-stage="register">Registering your team</li>
       <li data-stage="confirm">Confirming Firebase registration</li>
       <li data-stage="done">Registration successful</li>

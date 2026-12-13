@@ -12,15 +12,15 @@
    - Verify Account: Firebase Google sign-in, then reads
      tournaments/<id>/leaderEmails/<sha256 key>.
    - Verify Team: re-runs every check fresh (see section 13).
-   - Pay: reads EntryFees/<entry fee> from Firestore and validates it
-     (exists, active, amount = tournament fee, INR, Payment Button id), loads
-     Razorpay's hosted Payment Button for THAT id (hidden), and only then
-     shows the swipe. On swipe the Apps Script backend re-validates
-     everything and stores the registration server-side; the hosted button
-     takes the payment; Razorpay's signed webhook (via the Cloudflare Worker)
-     lets the backend match the captured payment to the registration and save
-     it as CONFIRMED. This page only polls the server for the result. A
-     refresh or closed window is recovered by asking the server.
+   - Pay: on swipe the Apps Script backend re-validates everything, stores
+     the registration server-side and creates ONE Razorpay order for it (the
+     amount is the tournament's entry fee, decided by the server). Only then
+     does this page open Razorpay Standard Checkout for that order. Checkout's
+     success callback is sent to the backend, which verifies the signature with
+     the STORED order id, fetches the payment from Razorpay and registers the
+     team. A lost callback, closed tab or refresh is recovered by asking the
+     server (it finds the payment by its order), and a 5-minute server trigger
+     reconciles every unresolved order.
    - Celebration: only when the backend answers ok + status "confirmed"
      a full-screen ES Trainers overlay appears (animation, then a
      persistent success screen). Continue closes it and resets ONLY the
@@ -29,7 +29,7 @@
    What this file deliberately does NOT do:
    - It never writes registrations or payment status to Firestore.
      Only the Apps Script backend does, after verifying payment.
-   - It never holds a Razorpay secret or API key and never sends a price: the amount and the Payment Button id are decided by the server from Firestore (EntryFees).
+   - It never holds a Razorpay secret and never sends a price: the amount and the order are decided by the server from the tournament document.
    ========================================================== */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
@@ -60,7 +60,7 @@ const BGMI_FIREBASE = {
 };
 
 // Deploy 7
-const PAYMENT_BACKEND_URL = "https://script.google.com/macros/s/AKfycbxv5qPw0GwNWuxC6_sZven4kVZ5OeZItK3suNhMguXZJrVUZicSYxcB8MqI2sNiJivH/exec";
+const PAYMENT_BACKEND_URL = "https://script.google.com/macros/s/AKfycbxjfJHM8U2uIFXSPPto92UcIVV3yZIZvldZhP5O2kwgtxjr7WZ8XJEUqTSciLt4piDE/exec";
 
 
 /* ---- 2. Small helpers ---- */
@@ -221,11 +221,6 @@ const el = {
   pbRestart: byId("pb-restart"),
   pbReopen: byId("pb-reopen"),
   pbCheck: byId("pb-check"),
-  pbIds: byId("pb-ids"),
-  pbEmail: byId("pb-email"),
-  pbPhone: byId("pb-phone"),
-  payRetry: byId("pay-retry"),
-  rzpHost: byId("rzp-host"),
   successBox: byId("success-box"),
   successId: byId("success-id"),
   successPayment: byId("success-payment"),
@@ -349,8 +344,6 @@ function renderTournament(data) {
   applyLock();
   renderPayButton();
   if (!eligibility.open && !vs.pay.pending && !vs.pay.done) invalidateTeamVerification();
-  /* The entry fee changed while the page was open: the Payment Button must be looked up again before anyone can pay. */
-  else if (vs.team.verified && !vs.pay.pending && !vs.pay.done && vs.pay.fee.status !== "loading" && vs.pay.fee.feeInr !== t.feeInr) prepareEntryFee();
 }
 
 /* ---- 7. Rules & Terms ---- */
@@ -688,7 +681,6 @@ function initForm() {
   el.pbRestart.addEventListener("click", restartPaymentSession);
   el.pbReopen.addEventListener("click", reopenPaymentWindow);
   el.pbCheck.addEventListener("click", onCheckStatus);
-  el.payRetry.addEventListener("click", prepareEntryFee);
   el.vfyRetry.addEventListener("click", onVerifyRetry);
   el.celeSkip.addEventListener("click", showCelebrationFinal);
   el.celeContinue.addEventListener("click", onCelebrationContinue);
@@ -746,7 +738,7 @@ const vs = {
   name: { checked: null, available: null },           // normalized name last checked / found available
   acct: { verifiedEmail: null, registered: null, busy: false },
   team: { fingerprint: null, verified: false, busy: false },
-  pay: { busy: false, pending: null, snapshot: null, session: null, done: false, failure: "", fee: { status: "idle", feeInr: 0, buttonId: "", message: "" } },
+  pay: { busy: false, pending: null, snapshot: null, session: null, done: false, failure: "" },
 };
 
 class UserFacingError extends Error {}
@@ -959,8 +951,6 @@ function invalidateTeamVerification() {
   if (vs.pay.pending || vs.pay.done || vs.pay.busy || !vs.team.verified) return;
   vs.team.verified = false;
   vs.team.fingerprint = null;
-  feeRun++; /* abandon any in-flight Payment Button lookup */
-  vs.pay.fee = { status: "idle", feeInr: 0, buttonId: "", message: "" };
   renderTeamButton();
   setHidden(el.payBox, true);
   setMsg(el.payMsg, "");
@@ -1011,7 +1001,7 @@ function syncPayBtn() {
 }
 /* ---- Swipe-to-pay (input + presentation ONLY) ----
    The swipe never starts a payment by itself. When it completes (or Enter/Space is pressed) it dispatches a click on #pay-btn, which
-   runs the existing onPay handler: the same server session creation, hosted Payment Button and server verification. Real pointer
+   runs the existing onPay handler: the same server session + order creation, Razorpay Checkout and server verification. Real pointer
    clicks on the control are swallowed, so a plain tap or click cannot pay; only a completed swipe or the keyboard can.
    onPay's own guards (busy / pending / done) and the `fired` latch below prevent a second initiation. */
 function initSwipePay() {
@@ -1245,7 +1235,7 @@ async function onVerifyTeam() {
       setMsg(el.payMsg, "");
       renderPayButton();
       setHidden(el.payBox, false);
-      prepareEntryFee(); /* Firestore EntryFees check; the swipe appears only if it passes */
+      loadCheckoutScript().catch(() => { /* shown clearly if it is still unavailable when the player swipes */ });
     }
   } catch (err) {
     console.error("Verify Team failed", err);
@@ -1257,24 +1247,25 @@ async function onVerifyTeam() {
   showIssues(issues);
 }
 
-/* ---- Feature 4: Payment (Razorpay HOSTED Payment Button, confirmed by the Apps Script backend) ----
-   1. Verify Team + Google verification.
-   2. The page reads EntryFees/<entry fee> from Firestore and checks it: the document exists, is active, its amount equals the
-      tournament's fee, the currency is INR and it holds a Payment Button id. Only then does the swipe appear, and only then is
-      Razorpay's official payment-button.js loaded (hidden) for THAT id. Any failure blocks payment. There is no fallback button.
-   3. On swipe, the backend re-validates everything (including EntryFees) and stores this registration on the SERVER (pendingPayments).
-   4. The hosted button opens Razorpay's payment window. The player must enter the same email and phone (shown on screen), because
-      a hosted button cannot carry a registration reference.
-   5. Razorpay's signed webhook (Cloudflare Worker -> Apps Script) matches the captured payment to the registration by exact amount,
-      email and phone. Anything ambiguous is held for manual review by ES Trainers.
-   6. This page only ASKS the server. Success is shown ONLY when the server answers "confirmed". A swipe, an open payment window or
-      coming back to this page is never proof of payment. */
+/* ---- Feature 4: Payment (Razorpay STANDARD CHECKOUT, verified by the Apps Script backend) ----
+   1. Verify Team + Google verification (unchanged).
+   2. Swipe -> the backend re-validates everything, stores this registration on the SERVER, creates ONE Razorpay order for it (the amount is the
+      tournament's entry fee, decided by the server) and stores the order id on the session. Only then does this page open Razorpay Checkout.
+   3. Checkout reports success to the page, but that is NOT proof: the page sends the payment id, order id and signature to the backend, which
+      verifies the signature with the STORED order id, fetches the payment from Razorpay, and registers the team.
+   4. If the callback never arrives (tab closed, flaky network, UPI app switch) the server still finds the payment by its ORDER: the page asks
+      (verify:true), and a 5-minute server trigger reconciles every unresolved order. The player never has to pay twice.
+   5. This page only ASKS the server. Success is shown only when the server answers "confirmed" with verified:true. A callback, a closed
+      window or a receipt is never proof of payment. */
 
-const RZP_BUTTON_SCRIPT = "https://checkout.razorpay.com/v1/payment-button.js"; /* Razorpay's official hosted Payment Button script. Nothing else is ever loaded. */
-const BUTTON_ID_RE = /^pl_[A-Za-z0-9]{10,24}$/;
+const CHECKOUT_SCRIPT = "https://checkout.razorpay.com/v1/checkout.js"; /* Razorpay's official Standard Checkout script. Nothing else is ever loaded. */
 const PENDING_ID_RE = /^pp_[0-9a-f]{24}$/;
+const ORDER_ID_RE = /^order_[A-Za-z0-9]{8,40}$/;
+const PAYMENT_ID_RE = /^pay_[A-Za-z0-9]{6,40}$/;
+const KEY_ID_RE = /^rzp_(test|live)_[A-Za-z0-9]+$/;
 
-/* The backend answers with JSON. text/plain keeps this a "simple" request (no CORS preflight). */
+/* The backend answers with JSON. text/plain keeps this a "simple" request (no CORS preflight). Network and format problems are thrown
+   as a UserFacingError that says whether the call is safe to repeat (err.retry). */
 async function callBackend(body) {
   if (!/^https:\/\/script\.google\.com\/macros\/s\//.test(PAYMENT_BACKEND_URL)) {
     throw new UserFacingError("Payment is not configured. Please contact ES Trainers on WhatsApp.");
@@ -1293,11 +1284,23 @@ async function callBackend(body) {
       return JSON.parse(text);
     } catch (parseError) {
       /* An HTML page instead of JSON means the web app is not deployed for public access or is mid-update. */
-      throw new UserFacingError("The registration server sent an unexpected reply. Please try again in a minute. If it keeps happening, contact ES Trainers.");
+      const e = new UserFacingError("The registration server sent an unexpected reply. Please try again in a minute. If it keeps happening, contact ES Trainers.");
+      e.retry = true; e.code = "BAD_REPLY";
+      throw e;
     }
+  } catch (err) {
+    if (err instanceof UserFacingError) throw err;
+    const e = new UserFacingError("We could not reach the registration server. Check your connection and try again.");
+    e.retry = true; e.code = "NETWORK";
+    throw e;
   } finally {
     clearTimeout(timer);
   }
+}
+/* Never throws: returns { ok:false, retry:true, code } for network/format problems so verification can simply try again. */
+async function callBackendSafe(body) {
+  try { return await callBackend(body); }
+  catch (err) { console.error("Backend call failed:", body && body.action, err && err.code || err); return { ok: false, retry: true, code: (err && err.code) || "NETWORK", error: err && err.message }; }
 }
 
 function setPayBusy(busy) {
@@ -1308,11 +1311,11 @@ function setPayBusy(busy) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/* The id of an unfinished payment session is remembered so a refresh can ask the server what happened. It is not a secret. */
-const PAY_SESSION_KEY = "es_bgmi_open_payment_v1";
-const PAY_SESSION_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+/* The id of an unfinished payment session is remembered so a refresh can ask the server what became of it. It is not a secret. */
+const PAY_SESSION_KEY = "es_bgmi_open_payment_v2";
+const PAY_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; /* the server keeps reconciling for 7 days */
 function savePaySession(pendingId) {
-  try { localStorage.setItem(PAY_SESSION_KEY, JSON.stringify({ tid: readTournamentId(), pendingId, ts: Date.now() })); } catch (e) { /* storage blocked: the webhook still completes the registration and emails the leader */ }
+  try { localStorage.setItem(PAY_SESSION_KEY, JSON.stringify({ tid: readTournamentId(), pendingId, ts: Date.now() })); } catch (e) { /* storage blocked: the server trigger still completes the registration */ }
 }
 function readPaySession() {
   try {
@@ -1322,7 +1325,7 @@ function readPaySession() {
   return null;
 }
 function clearPaySession() {
-  try { localStorage.removeItem(PAY_SESSION_KEY); } catch (e) { /* ignore */ }
+  try { localStorage.removeItem(PAY_SESSION_KEY); localStorage.removeItem("es_bgmi_open_payment_v1"); } catch (e) { /* ignore */ }
 }
 
 function setPbStatus(text, tone) {
@@ -1330,113 +1333,32 @@ function setPbStatus(text, tone) {
   el.pbStatus.className = "pbpanel__status" + (tone ? ` is-${tone}` : "");
 }
 
-/* ---- Entry fee -> Payment Button (Firestore EntryFees/<rupees>) ---- */
-
-let feeRun = 0;
-
-function setFee(next) {
-  vs.pay.fee = next;
-  applyFeeGate();
-}
-
-/* The swipe is visible only when the entry fee has been validated AND no payment session is open. */
-function applyFeeGate() {
-  const f = vs.pay.fee;
-  setHidden(el.payBtn, f.status !== "ready" || !!vs.pay.pending || vs.pay.done);
-  setHidden(el.payRetry, f.status !== "error");
-  if (f.status === "loading") setMsg(el.payMsg, "Checking payment options…", "");
-  else if (f.status === "error") setMsg(el.payMsg, f.message, "bad");
-  else if (!vs.pay.busy && !vs.pay.pending) setMsg(el.payMsg, "");
-}
-
-async function prepareEntryFee() {
-  const run = ++feeRun;
-  const t = state.tournament;
-  const feeInr = t && t.feeInr;
-  unmountHostedButton();
-  setFee({ status: "loading", feeInr: feeInr || 0, buttonId: "", message: "" });
-  const fail = (message, cause) => {
-    if (cause) console.error("Entry fee unavailable:", cause);
-    if (run !== feeRun) return;
-    unmountHostedButton();
-    setFee({ status: "error", feeInr: feeInr || 0, buttonId: "", message });
-  };
-  try {
-    if (!Number.isInteger(feeInr) || feeInr < 1) { fail("The entry fee for this tournament is not set. Please contact ES Trainers. You have not been charged.", "no fee"); return; }
-    const unavailable = `Online payment is not available for a ₹${feeInr.toLocaleString("en-IN")} entry fee yet. Please contact ES Trainers. You have not been charged.`;
-    let snap;
-    try { snap = await getDoc(doc(db, "EntryFees", String(feeInr))); }
-    catch (err) { fail("We could not load the payment options. Check your connection and try again. You have not been charged.", err); return; }
-    if (run !== feeRun) return;
-    const d = snap.exists() ? snap.data() : null;
-    if (!d) { fail(unavailable, `EntryFees/${feeInr} does not exist`); return; }
-    if (String(d.status || "").toLowerCase() !== "active") { fail(unavailable, `EntryFees/${feeInr} is not active`); return; }
-    if (Number(d.amount) !== feeInr) { fail(unavailable, `EntryFees/${feeInr} amount does not match the tournament fee`); return; }
-    if (String(d.currency || "").toUpperCase() !== "INR") { fail(unavailable, `EntryFees/${feeInr} currency is not INR`); return; }
-    if (d.mode !== undefined && String(d.mode).toLowerCase() !== "live") { fail(unavailable, `EntryFees/${feeInr} is not marked live`); return; }
-    const buttonId = String(d.buttonId || "").trim();
-    if (!BUTTON_ID_RE.test(buttonId)) { fail(unavailable, `EntryFees/${feeInr} has no valid Payment Button id`); return; }
-    try { await mountHostedButton(buttonId); }
-    catch (err) { fail("The Razorpay payment button could not be loaded. Check your connection and try again. You have not been charged.", err); return; }
-    if (run !== feeRun) return;
-    setFee({ status: "ready", feeInr, buttonId, message: "" });
-  } catch (err) {
-    fail("Could not prepare the payment. Please try again. You have not been charged.", err);
+/* ---- Razorpay Checkout script (loaded on demand from Razorpay's own domain) ---- */
+let checkoutScriptPromise = null;
+function loadCheckoutScript() {
+  if (window.Razorpay) return Promise.resolve();
+  if (!checkoutScriptPromise) {
+    checkoutScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = CHECKOUT_SCRIPT;
+      script.async = true;
+      const timer = setTimeout(() => reject(new Error("Razorpay Checkout timed out")), 20000);
+      script.onload = () => { clearTimeout(timer); window.Razorpay ? resolve() : reject(new Error("Razorpay Checkout did not initialise")); };
+      script.onerror = () => { clearTimeout(timer); reject(new Error("Razorpay Checkout failed to load")); };
+      document.head.appendChild(script);
+    }).catch((err) => {
+      checkoutScriptPromise = null; /* allow a later retry */
+      document.querySelectorAll(`script[src="${CHECKOUT_SCRIPT}"]`).forEach((n) => n.remove());
+      throw err;
+    });
   }
-}
-
-/* ---- Razorpay hosted Payment Button (documented embed): <form><script src=".../payment-button.js" data-payment_button_id="pl_..."></script></form> ----
-   The form lives in a visually hidden container OUTSIDE the registration form (nested forms are invalid HTML). Only the id changes. */
-function unmountHostedButton() {
-  el.rzpHost.replaceChildren();
-  el.rzpHost.classList.remove("is-visible");
-  el.rzpHost.setAttribute("aria-hidden", "true");
-}
-
-function mountHostedButton(buttonId) {
-  return new Promise((resolve, reject) => {
-    if (!BUTTON_ID_RE.test(buttonId)) { reject(new Error("invalid Payment Button id")); return; }
-    unmountHostedButton();
-    const form = document.createElement("form");
-    const script = document.createElement("script");
-    script.src = RZP_BUTTON_SCRIPT;
-    script.async = true;
-    script.setAttribute("data-payment_button_id", buttonId);
-    const timer = setTimeout(() => reject(new Error("Payment Button script timed out")), 15000);
-    script.onload = () => { clearTimeout(timer); resolve(); };
-    script.onerror = () => { clearTimeout(timer); reject(new Error("Payment Button script failed to load")); };
-    form.appendChild(script);
-    el.rzpHost.appendChild(form);
-  });
-}
-
-function hostedButtonEl() {
-  return el.rzpHost.querySelector("button, input[type='submit'], input[type='button'], [role='button'], a[href]");
-}
-
-/* Clicks the button Razorpay's own script rendered. Razorpay documents no JavaScript method for opening a hosted button, so this is a
-   plain DOM click on its rendered element. If it cannot be found or clicked, the caller shows Razorpay's own button for the player to tap. */
-async function triggerHostedButton() {
-  const until = Date.now() + 4000;
-  let btn = hostedButtonEl();
-  while (!btn && Date.now() < until) { await sleep(200); btn = hostedButtonEl(); }
-  if (!btn) return false;
-  btn.click();
-  return true;
-}
-
-function revealHostedButton() {
-  el.rzpHost.classList.add("is-visible");
-  el.rzpHost.removeAttribute("aria-hidden");
+  return checkoutScriptPromise;
 }
 
 /* ---- Payment panel ---- */
 
-function showPaymentPanel(feeInr, payEmail, payPhone) {
+function showPaymentPanel(feeInr) {
   setText(el.pbFee, `₹${feeInr.toLocaleString("en-IN")}`);
-  setText(el.pbEmail, payEmail || "");
-  setText(el.pbPhone, payPhone ? `+91 ${payPhone}` : "");
-  setHidden(el.pbIds, !payEmail);
   setHidden(el.pbRestart, true);
   setHidden(el.pbReopen, false);
   setHidden(el.pbCheck, false);
@@ -1450,14 +1372,11 @@ function resetPaymentPanel() {
   setHidden(el.pbRestart, true);
   setHidden(el.pbReopen, true);
   setHidden(el.pbCheck, true);
-  setHidden(el.pbIds, true);
   setPbStatus("");
-  el.rzpHost.classList.remove("is-visible");
-  el.rzpHost.setAttribute("aria-hidden", "true");
-  applyFeeGate();
+  setHidden(el.payBtn, false);
 }
 
-const PAY_WAITING_TEXT = "Complete your payment in the Razorpay window using the email and phone shown above. This page confirms your registration automatically once the server has verified the payment. Do not pay twice.";
+const PAY_WAITING_TEXT = "Complete your payment in the Razorpay window. Your registration is confirmed automatically once Razorpay confirms the payment. Do not pay twice.";
 
 async function onPay() {
   if (vs.pay.busy || vs.pay.done || vs.pay.pending) return; /* one open payment session at a time */
@@ -1471,10 +1390,9 @@ async function onPay() {
     showIssues([{ text: "Please verify your team again before paying." }]);
     return;
   }
-  const fee = vs.pay.fee;
-  if (fee.status !== "ready" || !fee.buttonId || fee.feeInr !== (state.tournament && state.tournament.feeInr)) {
-    showIssues([{ text: "The payment options are being refreshed. Please wait a moment and swipe again. You have not been charged." }]);
-    prepareEntryFee();
+  const displayFee = state.tournament && state.tournament.feeInr;
+  if (!Number.isInteger(displayFee) || displayFee < 1) {
+    showIssues([{ text: "The entry fee for this tournament is not set. Please contact ES Trainers. You have not been charged." }]);
     return;
   }
   vs.pay.failure = "";
@@ -1486,138 +1404,180 @@ async function onPay() {
     if (!user || normEmail(user.email) !== vs.acct.verifiedEmail) throw new UserFacingError("Your Google sign-in is no longer active. Click Verify Account again.");
     const idToken = await user.getIdToken(true);
     const registration = registrationSnapshot();
-    /* The server validates everything again, reads EntryFees itself and decides the amount and the Button id. Nothing about the price is trusted from here. */
-    const res = await callBackend({ action: "startPayment", tournamentId: readTournamentId(), idToken, buttonId: fee.buttonId, registration });
+    const scriptReady = loadCheckoutScript(); /* loads while the server prepares the order */
+    scriptReady.catch(() => { /* handled below */ });
+    /* The server validates everything again, stores the registration, and creates the order. Nothing about the price is sent from here. */
+    const res = await callBackend({ action: "startPayment", tournamentId: readTournamentId(), idToken, registration });
     if (!res || !res.ok) {
       setPayBusy(false);
       setMsg(el.payMsg, "");
-      const feeProblem = res && /^(ENTRY_FEE_|BUTTON_CHANGED)/.test(String(res.code || ""));
-      if (feeProblem) { prepareEntryFee(); } else { invalidateTeamVerification(); }
+      const notConfigured = res && /^(PAYMENT_NOT_CONFIGURED|PAYMENT_MODE|RAZORPAY_|FEE_CONFIG)/.test(String(res.code || ""));
+      if (res && res.retry) { setMsg(el.payMsg, res.error || "Please try again in a moment. You have not been charged.", "bad"); return; }
+      if (!notConfigured) invalidateTeamVerification();
       showIssues([{ text: (res && res.error) || "Could not start the payment. Please verify your team again." }]);
       return;
     }
-    /* The session the server created must agree with the fee and button this page validated. A mismatch means stale data: do not pay. */
-    if (!PENDING_ID_RE.test(String(res.pendingId || "")) || res.currency !== "INR" || res.amountPaise !== fee.feeInr * 100 || res.buttonId !== fee.buttonId) {
+    /* What the server created must agree with what this page shows. A mismatch means stale data: do not open Checkout. */
+    if (!PENDING_ID_RE.test(String(res.pendingId || "")) || !ORDER_ID_RE.test(String(res.orderId || "")) || !KEY_ID_RE.test(String(res.keyId || "")) ||
+        res.currency !== "INR" || res.amountPaise !== displayFee * 100) {
       setPayBusy(false);
-      throw new UserFacingError("The payment configuration for this tournament does not match. Please refresh the page or contact ES Trainers. You have not been charged.");
+      throw new UserFacingError("The payment amount prepared by the server does not match the entry fee shown. Please refresh the page and try again. You have not been charged.");
+    }
+    try { await scriptReady; }
+    catch (err) {
+      setPayBusy(false);
+      throw new UserFacingError("Razorpay's payment window could not be loaded. Check your connection and swipe again. You have not been charged.");
     }
     vs.pay.snapshot = registration;
-    vs.pay.session = { pendingId: res.pendingId, amountInr: fee.feeInr };
+    vs.pay.session = res;
     vs.pay.pending = { pendingId: res.pendingId };
     savePaySession(res.pendingId);
     setPayBusy(false);
     applyLock();
-    showPaymentPanel(fee.feeInr, res.payEmail, res.payPhone);
-    setPbStatus("Opening the Razorpay payment window…", "idle");
-    startPaymentWatch();
-    const opened = await triggerHostedButton();
-    if (opened) {
-      setPbStatus(PAY_WAITING_TEXT);
-    } else {
-      revealHostedButton();
-      setPbStatus("Tap the Razorpay payment button below to pay, using the email and phone shown above. This page confirms your registration automatically once the server has verified the payment. Do not pay twice.");
-    }
+    showPaymentPanel(displayFee);
+    startPolling("checkout");
+    openCheckout(res);
   } catch (err) {
     console.error("Could not start payment", err);
     setPayBusy(false);
     /* "Not charged" is only true if no payment session was ever opened. Once one exists, say nothing that cannot be known. */
     const sessionOpened = !!vs.pay.pending;
     setMsg(el.payMsg, err instanceof UserFacingError ? err.message : sessionOpened
-      ? "Something went wrong after the payment window was prepared. If you paid, do not pay again: your registration is confirmed automatically once the server verifies the payment."
+      ? "Something went wrong after the payment window was prepared. If you paid, do not pay again: your registration is confirmed automatically once Razorpay confirms the payment."
       : "Could not start the payment. Check your connection and try again. You have not been charged.", "bad");
   }
 }
 
-/* The player closed Razorpay's window or wants to pay again. Razorpay documents no event for this, so the choice is manual. */
-async function reopenPaymentWindow() {
-  if (!vs.pay.pending) return;
-  const opened = await triggerHostedButton();
-  if (opened) { setPbStatus(PAY_WAITING_TEXT); return; }
-  revealHostedButton();
-  setPbStatus("Tap the Razorpay payment button below to pay, using the email and phone shown above.");
+/* ---- Razorpay Checkout ---- */
+
+function openCheckout(session) {
+  payFlow.successSeen = false;
+  payFlow.phase = "checkout";
+  setPbStatus(PAY_WAITING_TEXT);
+  const options = {
+    key: session.keyId,
+    amount: session.amountPaise,
+    currency: "INR",
+    name: "ES Trainers",
+    description: session.description || "BGMI tournament entry",
+    order_id: session.orderId,
+    prefill: session.prefill || {},
+    theme: { color: "#1d6b50" },
+    handler: onCheckoutSuccess,
+    modal: { ondismiss: onCheckoutDismiss, confirm_close: true },
+  };
+  try {
+    const rzp = new window.Razorpay(options);
+    rzp.on("payment.failed", onCheckoutFailed);
+    payFlow.rzp = rzp;
+    rzp.open();
+  } catch (err) {
+    console.error("Could not open Razorpay Checkout", err);
+    setPbStatus("Razorpay's payment window could not be opened. Use “Open the payment window again”. You have not been charged.", "idle");
+  }
 }
 
-/* ---- Asking the server what happened (read-only) and driving the verification screen ----
-   Nothing here decides that a payment happened. It asks the server, shows what the server answers, and moves the screen forward only
-   when the server's answer moves forward.
-   - Polling starts when the payment session starts (every 2 s for the first minute, then every 4 s, up to 20 minutes).
-   - The full-screen verification screen opens (a) when Razorpay's payment window is seen to close, or (b) as soon as the server says
-     it has received and matched the payment, whichever comes first. Razorpay documents NO close callback for hosted buttons, so (a) is a
-     best-effort DOM check; (b) and the polling are what make the flow automatic even if (a) never fires.
-   - Success is shown only when the server answers "confirmed" with verified:true (the registration document exists and belongs to this
-     payment and this session). The player never has to click anything in the normal flow. */
+/* Razorpay says the payment succeeded. That is a CLAIM from the browser: the server decides. */
+function onCheckoutSuccess(response) {
+  payFlow.successSeen = true;
+  payFlow.phase = "verifying";
+  openVerification("verify");
+  setVerifyStage("verify");
+  startPolling("verifying"); /* switch from the slow "Checkout is open" cadence to the fast one right now */
+  confirmWithServer({
+    razorpay_payment_id: String(response && response.razorpay_payment_id || ""),
+    razorpay_order_id: String(response && response.razorpay_order_id || ""),
+    razorpay_signature: String(response && response.razorpay_signature || ""),
+  });
+}
 
+/* The Checkout window was closed without a success callback. The payment may still have gone through (for example a UPI app), so ask the server. */
+function onCheckoutDismiss() {
+  if (payFlow.successSeen || !vs.pay.pending) return;
+  payFlow.phase = "verifying";
+  openVerification("check");
+  startPolling("verifying");
+  pollNow();
+}
+
+/* Razorpay documents the payment.failed event. The player can retry inside Checkout, so this only records the reason. */
+function onCheckoutFailed(event) {
+  const err = event && event.error ? event.error : {};
+  payFlow.lastFailure = { code: String(err.code || "").slice(0, 60), reason: String(err.description || err.reason || "").slice(0, 160) };
+  console.error("Razorpay reported a failed payment attempt:", payFlow.lastFailure.code);
+}
+
+/* Reopen Checkout for the SAME order (no new session, no new order). */
+async function reopenPaymentWindow() {
+  if (!vs.pay.pending) return;
+  if (!vs.pay.session) { onCheckStatus(); return; } /* a refreshed page has no checkout data: ask the server instead */
+  try { await loadCheckoutScript(); } catch (err) { setPbStatus("Razorpay's payment window could not be loaded. Check your connection and try again.", "idle"); return; }
+  hideVerify();
+  startPolling("checkout");
+  openCheckout(vs.pay.session);
+}
+
+/* ---- Asking the server what happened and driving the verification screen ----
+   Nothing here decides that a payment happened. It asks the server, shows what the server answers, and moves the screen forward only when
+   the server's answer moves forward. While Checkout is open the page asks only occasionally (a safety net if the callback never fires);
+   after a success callback or a closed window it asks every 2 seconds (then every 4) for up to 20 minutes. */
+
+const POLL_OPEN_MS = 20000;
 const POLL_FAST_MS = 2000;
 const POLL_SLOW_MS = 4000;
 const POLL_FAST_WINDOW_MS = 60 * 1000;
 const POLL_MAX_MS = 20 * 60 * 1000;
 const SLOW_NOTICE_MS = 15 * 1000;
-const STAGES = ["check", "verified", "register", "confirm", "done"];
+const STAGES = ["check", "verify", "register", "confirm", "done"];
 
-const payFlow = { run: 0, checking: false, finishing: false, failures: 0, watchTimer: 0, everOpen: false, closed: false, verifyStart: 0 };
+const payFlow = { run: 0, phase: "idle", checking: false, confirming: false, finishing: false, failures: 0, verifyStart: 0, successSeen: false, rzp: null, lastFailure: null };
 
-async function queryPaymentStatus(pendingId) {
+async function queryPaymentStatus(pendingId, verify) {
   const user = auth.currentUser;
-  if (!user) return null;
+  if (!user) return { ok: false, retry: false, code: "NO_USER" };
   try {
     const idToken = await user.getIdToken();
-    return await callBackend({ action: "paymentStatus", tournamentId: readTournamentId(), idToken, pendingId });
+    return await callBackendSafe({ action: "paymentStatus", tournamentId: readTournamentId(), idToken, pendingId, verify: !!verify });
   } catch (err) {
     console.error("Payment status check failed", err);
-    return null;
+    return { ok: false, retry: true, code: "NETWORK" };
   }
 }
 
-/* Best-effort: is Razorpay's payment window on screen? Uses only what is visible in the page; no Razorpay method is called. */
-function razorpayModalOpen() {
-  const nodes = document.querySelectorAll(".razorpay-container, iframe.razorpay-checkout-frame");
-  for (const n of nodes) {
-    const cs = getComputedStyle(n);
-    if (cs.display !== "none" && cs.visibility !== "hidden" && n.getClientRects().length) return true;
-  }
-  return false;
-}
-
-function startRazorpayWatch() {
-  stopRazorpayWatch();
-  payFlow.everOpen = false;
-  payFlow.closed = false;
-  payFlow.watchTimer = setInterval(() => {
-    if (!vs.pay.pending || vs.pay.done) { stopRazorpayWatch(); return; }
-    if (razorpayModalOpen()) { payFlow.everOpen = true; payFlow.closed = false; return; }
-    if (payFlow.everOpen && !payFlow.closed) { payFlow.closed = true; onRazorpayClosed(); }
-  }, 400);
-}
-function stopRazorpayWatch() { if (payFlow.watchTimer) clearInterval(payFlow.watchTimer); payFlow.watchTimer = 0; }
-
-function startPaymentWatch() {
+function startPolling(phase) {
   const run = ++payFlow.run;
+  payFlow.phase = phase;
   payFlow.failures = 0;
   payFlow.finishing = false;
-  startRazorpayWatch();
   pollLoop(run);
 }
 
 async function pollLoop(run) {
   const started = Date.now();
-  while (run === payFlow.run && vs.pay.pending && !vs.pay.done) {
-    await sleep(Date.now() - started < POLL_FAST_WINDOW_MS ? POLL_FAST_MS : POLL_SLOW_MS);
-    if (run !== payFlow.run || !vs.pay.pending || vs.pay.done) return;
-    if ((await checkOnce()) === "done") return;
+  let phaseSince = Date.now();
+  let lastPhase = payFlow.phase;
+  while (run === payFlow.run && vs.pay.pending && !vs.pay.done && payFlow.phase !== "idle") {
+    if (payFlow.phase !== lastPhase) { lastPhase = payFlow.phase; phaseSince = Date.now(); }
+    const wait = payFlow.phase === "checkout" ? POLL_OPEN_MS : (Date.now() - phaseSince < POLL_FAST_WINDOW_MS ? POLL_FAST_MS : POLL_SLOW_MS);
+    await sleep(wait);
+    if (run !== payFlow.run || !vs.pay.pending || vs.pay.done || payFlow.phase === "idle") return;
+    const r = await checkOnce();
+    if (r === "done") return;
     if (Date.now() - started > POLL_MAX_MS) { onStalled(); return; }
   }
 }
 
-/* One server check. Returns "done" (the flow ended), "pending", "processing", "error" or "busy". */
+/* One server check (verify:true: the server asks Razorpay). Returns "done", "pending", "processing", "error" or "busy". */
 async function checkOnce() {
-  if (payFlow.checking) return "busy";
+  if (payFlow.checking || payFlow.confirming) return "busy";
   const id = vs.pay.pending && vs.pay.pending.pendingId;
   if (!id || payFlow.finishing) return "done";
   payFlow.checking = true;
   try {
-    const res = await queryPaymentStatus(id);
+    const res = await queryPaymentStatus(id, true);
     if (!res || !res.ok) {
       payFlow.failures++;
+      console.error("Payment status unavailable:", res && res.code);
       if (payFlow.failures >= 3 && vfy.open) {
         showVerify("retry", { message: "We could not reach the server just now. If you have paid, your payment is safe and we keep checking. Please do not pay again.", canReopen: false, canRestart: !!(vs.pay.pending && vs.pay.pending.resumed) });
       }
@@ -1630,6 +1590,36 @@ async function checkOnce() {
   }
 }
 const pollNow = () => { checkOnce(); };
+
+/* After a success callback: send the checkout response to the server for verification, retrying temporary problems. The player is never asked to pay again. */
+async function confirmWithServer(ids) {
+  if (payFlow.confirming) return;
+  payFlow.confirming = true;
+  try {
+    const pendingId = vs.pay.pending && vs.pay.pending.pendingId;
+    for (let attempt = 0; attempt < 7 && pendingId && vs.pay.pending && !payFlow.finishing; attempt++) {
+      const user = auth.currentUser;
+      if (!user) break;
+      let idToken;
+      try { idToken = await user.getIdToken(); } catch (e) { idToken = ""; }
+      const res = await callBackendSafe(Object.assign({ action: "confirmPayment", tournamentId: readTournamentId(), idToken, pendingId }, ids));
+      if (res && res.ok) { payFlow.failures = 0; applyPaymentState(res); return; }
+      console.error("confirmPayment answer:", res && res.code, res && res.retry ? "(will retry)" : "(final)");
+      if (res && res.retry) { await sleep(Math.min(8000, 1000 * Math.pow(2, attempt))); continue; }
+      /* A final refusal (for example the signature could not be verified). Do NOT end the session: the server can still find the payment by its order. */
+      break;
+    }
+  } finally {
+    payFlow.confirming = false;
+  }
+  /* Either retries ran out or the server refused the callback: fall back to asking the server to verify by order. */
+  if (vs.pay.pending && !payFlow.finishing) {
+    if (!vfy.open) openVerification("verify");
+    showVerify("retry", { message: "We could not complete the automatic check yet. Your payment is safe: do not pay again. We keep verifying it with Razorpay and will confirm your registration.", canReopen: false, canRestart: !!(vs.pay.pending && vs.pay.pending.resumed) });
+    startPolling("verifying");
+    pollNow();
+  }
+}
 
 /* ---- Verification stages (each is lit only when the server's state has reached it) ---- */
 function setVerifyStage(active) {
@@ -1647,23 +1637,42 @@ function openVerification(stage) {
 
 function applyPaymentState(res) {
   if (!res || !res.ok) return "error";
+  const inCheckout = payFlow.phase === "checkout";
   if (res.state === "confirmed" && res.verified === true && res.registrationId) { finishWithSuccess(res); return "done"; }
   if (res.state === "review") { onPaymentReview(res); return "done"; }
   if (res.state === "closed") { onPaymentClosed(res); return "done"; }
-  if (res.state === "expired" || res.state === "superseded" || res.state === "unknown") { onSessionEnded(res); return "done"; }
-  if (res.state === "processing") { openVerification("confirm"); return "processing"; }
-  /* state "pending": the server has not (or has only just) received the payment */
+  if (res.state === "expired" || res.state === "superseded" || res.state === "unknown" || res.state === "abandoned") { onSessionEnded(res); return "done"; }
+  if (res.state === "processing") { openVerification("confirm"); setVerifyStage("confirm"); return "processing"; }
+  if (res.state === "unpaid") { /* Razorpay reports no payment attempt for this order */
+    if (inCheckout) return "pending";
+    onNoPayment(); return "done";
+  }
+  if (res.state === "failed") { /* Razorpay reports only failed attempts for this order */
+    if (inCheckout) return "pending";
+    onAttemptFailed(res.failure); return "done";
+  }
   const resumed = !!(vs.pay.pending && vs.pay.pending.resumed);
-  if (res.stage === "registering") {
-    /* The server has verified a captured payment and is writing the registration right now. */
+  if (res.state === "verifying") { /* a payment exists but Razorpay has not captured it yet */
+    if (inCheckout) return "pending";
     if (!vfy.open || vfy.mode !== "pending") { showVerify("pending"); if (!payFlow.verifyStart) payFlow.verifyStart = Date.now(); }
-    setVerifyStage("register");
+    setVerifyStage("verify");
+    if (payFlow.verifyStart && Date.now() - payFlow.verifyStart > SLOW_NOTICE_MS) {
+      showVerify("retry", { message: "Your payment is being verified by Razorpay. Please do not pay again. Your registration is confirmed automatically as soon as Razorpay confirms the payment.", canReopen: false, canRestart: resumed });
+    }
     return "pending";
   }
-  if (vfy.open) {
-    if (payFlow.verifyStart && Date.now() - payFlow.verifyStart > SLOW_NOTICE_MS && vfy.mode === "pending") {
-      showVerify("retry", { canReopen: !resumed, canRestart: resumed });
-    }
+  if (res.state === "uncertain") {
+    if (vfy.open) showVerify("retry", { message: "We could not confirm your payment status with Razorpay just now. Please do not pay again. We keep checking and will confirm your registration.", canReopen: false, canRestart: resumed });
+    return "pending";
+  }
+  /* state "pending" */
+  if (res.stage === "registering" || res.stage === "verifying") {
+    if (!vfy.open || vfy.mode !== "pending") { showVerify("pending"); if (!payFlow.verifyStart) payFlow.verifyStart = Date.now(); }
+    setVerifyStage(res.stage === "registering" ? "register" : "verify");
+    return "pending";
+  }
+  if (vfy.open && !inCheckout && payFlow.verifyStart && Date.now() - payFlow.verifyStart > SLOW_NOTICE_MS && vfy.mode === "pending") {
+    showVerify("retry", { canReopen: !resumed, canRestart: resumed });
   }
   return "pending";
 }
@@ -1673,27 +1682,23 @@ async function finishWithSuccess(res) {
   if (payFlow.finishing) return;
   payFlow.finishing = true;
   payFlow.run++;
-  stopRazorpayWatch();
-  clearPaySession();
+  payFlow.phase = "idle";
+  /* The stored session is kept until the player has SEEN the success facts: a refresh in the middle of the animation just shows it again
+     (the server's confirmed answer is idempotent) instead of leaving a registered player on a blank form. */
   if (!vfy.open) showVerify("pending");
   const reduce = prefersReducedMotion();
-  for (const st of ["verified", "register", "confirm", "done"]) {
+  for (const st of ["verify", "register", "confirm", "done"]) {
     setVerifyStage(st);
     if (!reduce) await sleep(st === "done" ? 650 : 480);
   }
   vs.pay.pending = null;
   vs.pay.session = null;
   vs.pay.snapshot = null;
+  payFlow.rzp = null;
   hideVerify();
   setPbStatus("");
   setHidden(el.pbPanel, true);
   showSuccess(res);
-}
-
-function onRazorpayClosed() {
-  if (!vs.pay.pending || vs.pay.done) return;
-  openVerification("check"); /* "Verifying your payment... Please wait while we confirm your team registration." */
-  pollNow();
 }
 
 function onStalled() {
@@ -1702,10 +1707,41 @@ function onStalled() {
   showVerify("retry", { message: "Your payment verification is still in progress. Please do not pay again. If you paid and your registration is not confirmed soon, contact ES Trainers with the payment ID from your Razorpay receipt.", canReopen: false, canRestart: resumed });
 }
 
+/* Razorpay itself reports that this order has no payment attempt: evidence, not a guess. The session stays open so the player can pay. */
+function onNoPayment() {
+  if (!vs.pay.session) { /* a refreshed page: there is no payment panel to show this on, so end the session and say it on the screen */
+    endPaymentSession(); resetPaymentPanel(); invalidateTeamVerification(); applyLock();
+    showVerify("info", { title: "No payment was completed", message: "Razorpay shows no completed payment for your last attempt. Fill in the form and verify your team again to register. If you did pay, do not pay again: ES Trainers finds payments by their order and confirms your registration automatically." });
+    return;
+  }
+  payFlow.phase = "idle";
+  payFlow.run++;
+  hideVerify();
+  setPbStatus("Razorpay shows no completed payment for this attempt. You can open the payment window again to pay.", "idle");
+  setHidden(el.pbReopen, !vs.pay.session);
+  setHidden(el.pbRestart, false);
+}
+
+function onAttemptFailed(failure) {
+  const why = failure && failure.reason ? ` (${failure.reason})` : "";
+  if (!vs.pay.session) {
+    endPaymentSession(); resetPaymentPanel(); invalidateTeamVerification(); applyLock();
+    showVerify("info", { title: "The payment did not go through", message: `Your last payment attempt did not go through${why}. Nothing was registered. Fill in the form and verify your team again to try again.` });
+    return;
+  }
+  payFlow.phase = "idle";
+  payFlow.run++;
+  hideVerify();
+  setPbStatus(`The payment attempt did not go through${why}. No registration was made. You can open the payment window again to try again.`, "idle");
+  setHidden(el.pbReopen, !vs.pay.session);
+  setHidden(el.pbRestart, false);
+}
+
 /* Manual fallback only. The normal flow never needs it. */
 async function onCheckStatus() {
   if (!vs.pay.pending) return;
   openVerification("check");
+  startPolling("verifying"); /* (re)starts the loop even if an earlier one ended */
   pollNow();
 }
 
@@ -1716,6 +1752,7 @@ function onVerifyRetry() {
   showVerify("pending");
   payFlow.verifyStart = Date.now();
   setVerifyStage("check");
+  startPolling("verifying");
   pollNow();
 }
 
@@ -1733,16 +1770,18 @@ function onVerifyRestart() { /* only offered for a resumed session that cannot b
 
 function endPaymentSession() {
   payFlow.run++;
+  payFlow.phase = "idle";
   payFlow.finishing = false;
+  payFlow.confirming = false;
   payFlow.verifyStart = 0;
-  stopRazorpayWatch();
+  payFlow.rzp = null;
   clearPaySession();
   vs.pay.pending = null;
   vs.pay.session = null;
   vs.pay.snapshot = null;
 }
 
-/* The payment arrived but could not be matched or registered automatically. It is safe: ES Trainers reviews it. */
+/* The payment arrived but could not be registered automatically. It is safe: ES Trainers reviews it. */
 function onPaymentReview(res) {
   endPaymentSession();
   resetPaymentPanel();
@@ -1766,7 +1805,7 @@ function onPaymentClosed(res) {
   });
 }
 
-/* Never says "you have not been charged": a session ending (or a delayed webhook) says nothing about whether money was taken. */
+/* Never says "you have not been charged": a session ending says nothing about money unless Razorpay said so. */
 function onSessionEnded(res) {
   endPaymentSession();
   resetPaymentPanel();
@@ -1775,8 +1814,8 @@ function onSessionEnded(res) {
   showVerify("info", {
     title: "Payment session ended",
     message: res.state === "expired"
-      ? "This payment session has ended and no payment was matched to it. If you completed a payment, do not pay again: ES Trainers will verify it using your payment details and confirm your registration. If you did not pay, you can verify your team again to register."
-      : "This payment session is no longer active. If you completed a payment, do not pay again: ES Trainers will verify it using your payment details. Otherwise, verify your team again to register.",
+      ? "This payment session has ended and Razorpay shows no completed payment for it. You can verify your team again to register. If you did complete a payment, do not pay again: ES Trainers will find it by its order and confirm your registration."
+      : "This payment session is no longer active. If you completed a payment, do not pay again: ES Trainers will find it by its order and confirm your registration. Otherwise, verify your team again to register.",
   });
 }
 
@@ -1784,8 +1823,7 @@ function restartPaymentSession() {
   endPaymentSession();
   resetPaymentPanel();
   setMsg(el.payMsg, "");
-  applyLock(); /* the server re-validates everything and supersedes the old session when the new one is created */
-  prepareEntryFee();
+  applyLock(); /* the server re-validates everything; an unfinished order is still reconciled even if a new one is created */
 }
 
 /* After a page refresh / reopened tab: if a payment session was open, ask the server what became of it, automatically. */
@@ -1797,14 +1835,14 @@ async function resumePendingPayment() {
     clearPaySession();
     showVerify("info", {
       title: "We could not check your payment",
-      message: "You refreshed the page while a payment may have been open, and your Google sign-in has ended, so this page cannot check it. If you paid, do not pay again: ES Trainers will verify your payment using the email and phone you paid with and confirm your registration.",
+      message: "You refreshed the page while a payment may have been open, and your Google sign-in has ended, so this page cannot check it. If you paid, do not pay again: ES Trainers finds payments by their order and confirms your registration automatically, usually within minutes.",
     });
     return;
   }
   vs.pay.pending = { pendingId: s.pendingId, resumed: true };
   applyLock();
   openVerification("check");
-  startPaymentWatch();
+  startPolling("verifying");
   pollNow();
 }
 
@@ -1933,6 +1971,7 @@ function showCelebrationFinal() {
   const reveal = () => {
     if (cele.stopFx) { cele.stopFx(); cele.stopFx = null; } /* the stable screen has no moving effects */
     setHidden(el.celeIntro, true);
+    clearPaySession(); /* the player has now seen the confirmation */
     setHidden(el.celeFinal, false);
     el.celeTitle.focus({ preventScroll: true });
   };
@@ -2006,6 +2045,7 @@ function startConfetti() {
 }
 
 function onCelebrationContinue() {
+  clearPaySession();
   if (!cele.open) return;
   cele.open = false; /* a double click cannot run this twice */
   clearTimeout(cele.timer);
@@ -2031,7 +2071,7 @@ function resetRegistrationForm() {
   vs.name = { checked: null, available: null };
   vs.acct = { verifiedEmail: null, registered: null, busy: false };
   vs.team = { fingerprint: null, verified: false, busy: false };
-  vs.pay = { busy: false, pending: null, snapshot: null, session: null, done: false, failure: "", fee: { status: "idle", feeInr: 0, buttonId: "", message: "" } };
+  vs.pay = { busy: false, pending: null, snapshot: null, session: null, done: false, failure: "" };
   attempted = false;
   state.rulesAccepted = false;
 
